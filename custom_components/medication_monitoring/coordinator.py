@@ -76,13 +76,20 @@ class MedicationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._notification_config: dict[str, Any] = {}
         # Notifier is set by __init__.py after construction
         self._notifier: Any = None
+        self._shutdown_requested = False
+
+    def _schedule_refresh(self) -> None:
+        """Schedule refreshes unless the coordinator is being unloaded."""
+        if self._shutdown_requested:
+            return
+        super()._schedule_refresh()
 
     async def async_shutdown(self) -> None:
         """Stop refreshes on every supported Home Assistant release."""
-        # Older Core versions can leave entity listeners attached while an
-        # unload is in progress. Clear them before cancelling the timer so a
-        # finishing refresh cannot schedule another one.
-        self._listeners.clear()
+        # Older Core versions can finish a refresh after unload starts. Keep
+        # listeners intact for the entity teardown, but prevent that refresh
+        # from scheduling a new timer.
+        self._shutdown_requested = True
         unschedule_refresh = getattr(self, "_unschedule_refresh", None)
         if unschedule_refresh is not None:
             unschedule_refresh()
