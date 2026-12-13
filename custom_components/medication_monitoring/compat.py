@@ -31,6 +31,7 @@ def set_coordinator(
     def remove_coordinator() -> None:
         coordinators.pop(entry.entry_id, None)
 
+    entry.async_on_unload(coordinator.shutdown)
     entry.async_on_unload(remove_coordinator)
 
 
