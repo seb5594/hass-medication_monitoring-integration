@@ -116,6 +116,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         coordinator._notifier.unsubscribe()
     if unload_ok and coordinator is not None and hasattr(coordinator, "async_shutdown"):
         await coordinator.async_shutdown()
+    elif unload_ok and coordinator is not None:
+        unschedule_refresh = getattr(coordinator, "_unschedule_refresh", None)
+        if unschedule_refresh is not None:
+            unschedule_refresh()
 
     remaining = [
         e for e in hass.config_entries.async_entries(DOMAIN) if e.entry_id != entry.entry_id
