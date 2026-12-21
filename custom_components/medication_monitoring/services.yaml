@@ -1,8 +1,9 @@
 mark_taken:
   name: Mark medication as taken
   description: >
-    Record that a dose of a medication has been taken. Updates streak,
-    last_taken, and taken_today sensors immediately.
+    Record that a dose of a medication has been taken. Without a slot
+    or time, the currently open dose is used (or the next one if it is less
+    than two hours away).
   fields:
     medication_id:
       name: Medication ID
@@ -15,6 +16,14 @@ mark_taken:
       description: >
         The scheduled dose time this action corresponds to (HH:MM). Optional —
         used to mark a specific slot as handled when multiple doses are configured.
+      required: false
+      selector:
+        text:
+    slot:
+      name: Dose slot
+      description: >
+        The exact dose this action belongs to, as shown in the open_slot
+        attribute (YYYY-MM-DDTHH:MM). Useful to log a forgotten dose later.
       required: false
       selector:
         text:
@@ -41,6 +50,14 @@ mark_skipped:
     scheduled_time:
       name: Scheduled time
       description: The scheduled dose time (HH:MM) being skipped.
+      required: false
+      selector:
+        text:
+    slot:
+      name: Dose slot
+      description: >
+        The exact dose this action belongs to, as shown in the open_slot
+        attribute (YYYY-MM-DDTHH:MM). Useful to log a forgotten dose later.
       required: false
       selector:
         text:
@@ -83,3 +100,22 @@ adjust_stock:
           max: 100000
           step: 0.5
           mode: box
+
+notify_caregivers:
+  name: Notify caregivers
+  description: >
+    Send an alert about a medication to the caregivers of the person it is
+    assigned to, for example when a family member should check in.
+  fields:
+    medication_id:
+      name: Medication ID
+      description: The unique ID of the medication.
+      required: true
+      selector:
+        text:
+    message:
+      name: Message
+      description: Optional custom text. Leave empty for the default alert.
+      required: false
+      selector:
+        text:

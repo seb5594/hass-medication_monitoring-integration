@@ -8,6 +8,17 @@ from homeassistant.helpers.storage import Store
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
+def assert_imported(copied, original):
+    """The import keeps every original value and only adds the new layout keys."""
+    assert copied["schema"] == 2
+    assert copied["persons"] == []
+    assert copied.get("dose_log", {}) == original.get("dose_log", {})
+    assert copied.get("notifications", {}) == original.get("notifications", {})
+    assert len(copied["medications"]) == len(original["medications"])
+    for imported, source in zip(copied["medications"], original["medications"]):
+        assert imported.items() >= source.items()
+
+
 async def test_user_can_open_medication_setup(hass):
     result = await hass.config_entries.flow.async_init(
         "medication_monitoring", context={"source": config_entries.SOURCE_USER}
@@ -71,12 +82,12 @@ async def test_import_disabled_tracker_once(hass, monkeypatch):
 
     storage_key = f"{domain}_data_{entry.entry_id}"
     new_store = Store(hass, 1, storage_key)
-    assert await new_store.async_load() == original
+    assert_imported(await new_store.async_load(), original)
     assert await legacy_store.async_load() == original
     await legacy_store.async_save({**original, "medications": []})
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert await new_store.async_load() == original
+    assert_imported(await new_store.async_load(), original)
 
     options = await hass.config_entries.options.async_init(entry.entry_id)
     assert options["type"] == "form"
@@ -137,7 +148,7 @@ async def test_active_tracker_is_stopped_only_after_confirmation(hass, monkeypat
     assert legacy.disabled_by is not None
     await hass.async_block_till_done()
     copied = await Store(hass, 1, f"medication_monitoring_data_{result['result'].entry_id}").async_load()
-    assert copied == original
+    assert_imported(copied, original)
     assert await store.async_load() == original
 
 
@@ -161,7 +172,7 @@ async def test_import_remaining_store_without_original_integration(hass, monkeyp
     await hass.async_block_till_done()
     assert result["result"].state is config_entries.ConfigEntryState.LOADED
     copied = await Store(hass, 1, f"medication_monitoring_data_{result['result'].entry_id}").async_load()
-    assert copied == original
+    assert_imported(copied, original)
 
 
 async def test_failed_unload_does_not_create_a_tracker(hass, monkeypatch):

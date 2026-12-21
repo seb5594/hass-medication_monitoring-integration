@@ -41,7 +41,9 @@
           "name": "Name des Medikaments",
           "dose": "Dosis (z. B. 10 mg)",
           "med_type": "Art des Medikaments",
-          "notes": "Notizen"
+          "notes": "Notizen",
+          "person_id": "Person",
+          "priority": "Wichtigkeit"
         }
       },
       "edit_medication": {
@@ -50,7 +52,9 @@
           "name": "Name des Medikaments",
           "dose": "Dosis",
           "med_type": "Art des Medikaments",
-          "notes": "Notizen"
+          "notes": "Notizen",
+          "person_id": "Person",
+          "priority": "Wichtigkeit"
         }
       },
       "remove_medication": {
@@ -161,7 +165,13 @@
           "stock_tracking_enabled": "Vorrat für dieses Medikament verfolgen",
           "current_stock": "Aktueller Vorrat",
           "stock_per_dose": "Verbrauch pro Einnahme (Einheiten)",
-          "stock_low_threshold": "Benachrichtigen, wenn der Vorrat diesen Wert erreicht oder unterschreitet"
+          "stock_low_threshold": "Benachrichtigen, wenn der Vorrat diesen Wert erreicht oder unterschreitet",
+          "dose_window_hours": "Einnahmefenster in Stunden (Zeit bis eine Dosis als verpasst gilt)",
+          "interval_days": "Alle N Tage wiederholen (1 = täglich bzw. an den gewählten Wochentagen)",
+          "start_date": "Erster Tag (JJJJ-MM-TT, nötig für „alle N Tage“)"
+        },
+        "data_description": {
+          "dose_window_hours": "Die Serie reißt erst, wenn dieses Fenster ohne Einnahme endet. Es reicht nie über die nächste geplante Dosis hinaus."
         }
       },
       "add_medication_as_needed": {
@@ -186,7 +196,13 @@
           "stock_tracking_enabled": "Vorrat für dieses Medikament verfolgen",
           "current_stock": "Aktueller Vorrat",
           "stock_per_dose": "Verbrauch pro Einnahme (Einheiten)",
-          "stock_low_threshold": "Benachrichtigen, wenn der Vorrat diesen Wert erreicht oder unterschreitet"
+          "stock_low_threshold": "Benachrichtigen, wenn der Vorrat diesen Wert erreicht oder unterschreitet",
+          "dose_window_hours": "Einnahmefenster in Stunden (Zeit bis eine Dosis als verpasst gilt)",
+          "interval_days": "Alle N Tage wiederholen (1 = täglich bzw. an den gewählten Wochentagen)",
+          "start_date": "Erster Tag (JJJJ-MM-TT, nötig für „alle N Tage“)"
+        },
+        "data_description": {
+          "dose_window_hours": "Die Serie reißt erst, wenn dieses Fenster ohne Einnahme endet. Es reicht nie über die nächste geplante Dosis hinaus."
         }
       },
       "edit_medication_as_needed": {
@@ -207,11 +223,44 @@
         "data": {
           "medication_id": "Medikament"
         }
+      },
+      "persons": {
+        "title": "Personen und Angehörige",
+        "description": "Ordne Medikamente Personen zu, damit jede Person eigene Erinnerungen, eine eigene Erinnerungsstärke und eigene Angehörigen-Benachrichtigungen bekommt.\n\nAngelegte Personen: {persons}",
+        "data": {
+          "action": "Aktion"
+        }
+      },
+      "select_person": {
+        "title": "Person bearbeiten",
+        "data": {
+          "person_id": "Person"
+        }
+      },
+      "remove_person": {
+        "title": "Person entfernen",
+        "description": "Ihre Medikamente bleiben erhalten und sind danach niemandem zugeordnet.",
+        "data": {
+          "person_id": "Person"
+        }
+      },
+      "person": {
+        "title": "Person",
+        "description": "Erinnerungen gehen an die gewählten Handys. Angehörige werden benachrichtigt, wenn eine wichtige Dosis überfällig ist oder verpasst wurde.",
+        "data": {
+          "name": "Name",
+          "person_entity_id": "Home-Assistant-Person (optional)",
+          "notify_targets": "Erinnerungen senden an",
+          "escalation_profile": "Erinnerungsstärke",
+          "caregiver_targets": "Zu benachrichtigende Angehörige"
+        }
       }
     },
     "error": {
       "invalid_time_format": "Ungültiges Zeitformat. Verwende HH:MM, durch Komma getrennt (z. B. 08:00, 20:00).",
-      "invalid_day_format": "Ungültiges Tagesformat. Verwende mon/tue/wed/thu/fri/sat/sun, durch Komma getrennt."
+      "invalid_day_format": "Ungültiges Tagesformat. Verwende mon/tue/wed/thu/fri/sat/sun, durch Komma getrennt.",
+      "invalid_date_format": "Ungültiges Datum. Verwende JJJJ-MM-TT, z. B. 2026-12-24.",
+      "name_required": "Bitte gib einen Namen ein."
     }
   },
   "selector": {
@@ -221,7 +270,8 @@
         "edit": "Medikament bearbeiten",
         "remove": "Medikament entfernen",
         "notifications": "Benachrichtigungen",
-        "done": "Speichern und beenden"
+        "done": "Speichern und beenden",
+        "persons": "Personen und Angehörige"
       }
     },
     "notification_action": {
@@ -264,6 +314,28 @@
         "high": "Hoch",
         "max": "Maximal"
       }
+    },
+    "priority": {
+      "options": {
+        "normal": "Normal",
+        "important": "Wichtig (Angehörige werden bei Verspätung informiert)",
+        "critical": "Lebenswichtig (immer laut, Angehörige werden früh informiert)"
+      }
+    },
+    "escalation_profile": {
+      "options": {
+        "standard": "Standard (nutzt die Benachrichtigungseinstellungen)",
+        "persistent": "Hartnäckig (alle 15 Min., wird laut)",
+        "relentless": "Unerbittlich (alle 5 Min., immer laut)"
+      }
+    },
+    "person_action": {
+      "options": {
+        "add": "Person hinzufügen",
+        "edit": "Person bearbeiten",
+        "remove": "Person entfernen",
+        "back": "Zurück"
+      }
     }
   },
   "entity": {
@@ -275,7 +347,18 @@
         "name": "Zuletzt eingenommen"
       },
       "streak": {
-        "name": "Einnahmeserie"
+        "name": "Einnahmeserie",
+        "state_attributes": {
+          "streak_since": {
+            "name": "Serie seit"
+          },
+          "last_missed": {
+            "name": "Zuletzt verpasst"
+          },
+          "adherence_percent": {
+            "name": "Therapietreue (30 Tage)"
+          }
+        }
       },
       "taken_today": {
         "name": "Heute eingenommen"
@@ -312,6 +395,86 @@
     "number": {
       "stock_number": {
         "name": "Vorrat"
+      }
+    }
+  },
+  "services": {
+    "mark_taken": {
+      "name": "Als eingenommen markieren",
+      "description": "Trägt eine Dosis als eingenommen ein. Ohne Zeitpunkt wird die offene Dosis verwendet.",
+      "fields": {
+        "medication_id": {
+          "name": "Medikament-ID",
+          "description": "Die eindeutige ID des Medikaments (steht in den Entitätsattributen)."
+        },
+        "scheduled_time": {
+          "name": "Geplante Uhrzeit",
+          "description": "Die geplante Uhrzeit (HH:MM), zu der diese Aktion gehört."
+        },
+        "slot": {
+          "name": "Dosis-Zeitpunkt",
+          "description": "Die genaue Dosis (JJJJ-MM-TTTHH:MM), z. B. um eine vergessene Dosis nachzutragen."
+        },
+        "taken_at": {
+          "name": "Eingenommen um",
+          "description": "Wann die Dosis eingenommen wurde. Standard ist jetzt."
+        }
+      }
+    },
+    "mark_skipped": {
+      "name": "Als ausgelassen markieren",
+      "description": "Trägt eine Dosis als bewusst ausgelassen ein. Auslassen unterbricht die Serie nicht.",
+      "fields": {
+        "medication_id": {
+          "name": "Medikament-ID",
+          "description": "Die eindeutige ID des Medikaments (steht in den Entitätsattributen)."
+        },
+        "scheduled_time": {
+          "name": "Geplante Uhrzeit",
+          "description": "Die geplante Uhrzeit (HH:MM), zu der diese Aktion gehört."
+        },
+        "slot": {
+          "name": "Dosis-Zeitpunkt",
+          "description": "Die genaue Dosis (JJJJ-MM-TTTHH:MM), z. B. um eine vergessene Dosis nachzutragen."
+        }
+      }
+    },
+    "reset_today": {
+      "name": "Heute zurücksetzen",
+      "description": "Entfernt die heutigen Einträge eines Medikaments.",
+      "fields": {
+        "medication_id": {
+          "name": "Medikament-ID",
+          "description": "Die eindeutige ID des Medikaments (steht in den Entitätsattributen)."
+        }
+      }
+    },
+    "adjust_stock": {
+      "name": "Vorrat anpassen",
+      "description": "Erhöht oder verringert den Vorrat eines Medikaments.",
+      "fields": {
+        "medication_id": {
+          "name": "Medikament-ID",
+          "description": "Die eindeutige ID des Medikaments (steht in den Entitätsattributen)."
+        },
+        "amount": {
+          "name": "Menge",
+          "description": "Menge zum Hinzufügen (positiv) oder Abziehen (negativ)."
+        }
+      }
+    },
+    "notify_caregivers": {
+      "name": "Angehörige benachrichtigen",
+      "description": "Sendet eine Benachrichtigung an die Angehörigen der Person, zu der das Medikament gehört.",
+      "fields": {
+        "medication_id": {
+          "name": "Medikament-ID",
+          "description": "Die eindeutige ID des Medikaments (steht in den Entitätsattributen)."
+        },
+        "message": {
+          "name": "Nachricht",
+          "description": "Optionaler eigener Text statt der Standardnachricht."
+        }
       }
     }
   }

@@ -10,13 +10,16 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
+import homeassistant.util.dt as dt_util
 
 from .card import async_register_card
 from .compat import get_coordinator, set_coordinator
 from .const import (
     ATTR_AMOUNT,
     ATTR_MEDICATION_ID,
+    ATTR_MESSAGE,
     ATTR_SCHEDULED_TIME,
+    ATTR_SLOT,
     ATTR_TAKEN_AT,
     CONF_LEGACY_ENTRY_ID,
     DOMAIN,
@@ -24,6 +27,7 @@ from .const import (
     SERVICE_ADJUST_STOCK,
     SERVICE_MARK_SKIPPED,
     SERVICE_MARK_TAKEN,
+    SERVICE_NOTIFY_CAREGIVERS,
     SERVICE_RESET_TODAY,
 )
 from .coordinator import MedicationCoordinator
@@ -50,16 +54,22 @@ _SERVICE_BASE_SCHEMA = vol.Schema(
     }
 )
 
-_MARK_TAKEN_SCHEMA = _SERVICE_BASE_SCHEMA.extend(
+_MARK_SKIPPED_SCHEMA = _SERVICE_BASE_SCHEMA.extend(
     {
         vol.Optional(ATTR_SCHEDULED_TIME): cv.string,
+        vol.Optional(ATTR_SLOT): cv.string,
+    }
+)
+
+_MARK_TAKEN_SCHEMA = _MARK_SKIPPED_SCHEMA.extend(
+    {
         vol.Optional(ATTR_TAKEN_AT): cv.string,
     }
 )
 
-_MARK_SKIPPED_SCHEMA = _SERVICE_BASE_SCHEMA.extend(
+_NOTIFY_CAREGIVERS_SCHEMA = _SERVICE_BASE_SCHEMA.extend(
     {
-        vol.Optional(ATTR_SCHEDULED_TIME): cv.string,
+        vol.Optional(ATTR_MESSAGE): cv.string,
     }
 )
 
@@ -130,6 +140,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             SERVICE_MARK_SKIPPED,
             SERVICE_RESET_TODAY,
             SERVICE_ADJUST_STOCK,
+            SERVICE_NOTIFY_CAREGIVERS,
         ):
             if hass.services.has_service(DOMAIN, svc):
                 hass.services.async_remove(DOMAIN, svc)
@@ -163,11 +174,17 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
         taken_at_raw: str | None = call.data.get(ATTR_TAKEN_AT)
         taken_at = None
         if taken_at_raw:
-            from homeassistant.util.dt import parse_datetime
-            taken_at = parse_datetime(taken_at_raw)
+            taken_at = dt_util.parse_datetime(taken_at_raw)
+            if taken_at is None:
+                raise ServiceValidationError(f"Invalid taken_at timestamp '{taken_at_raw}'.")
+            if taken_at.tzinfo is None:
+                taken_at = taken_at.replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
         coordinator = _get_coordinator(hass, med_id)
         success = await coordinator.async_mark_taken(
-            med_id, taken_at=taken_at, scheduled_time=scheduled_time
+            med_id,
+            taken_at=taken_at,
+            scheduled_time=scheduled_time,
+            slot=call.data.get(ATTR_SLOT),
         )
         if not success:
             raise ServiceValidationError(f"Could not mark medication '{med_id}' as taken.")
@@ -176,7 +193,9 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
         med_id: str = call.data[ATTR_MEDICATION_ID]
         scheduled_time: str | None = call.data.get(ATTR_SCHEDULED_TIME)
         coordinator = _get_coordinator(hass, med_id)
-        success = await coordinator.async_mark_skipped(med_id, scheduled_time=scheduled_time)
+        success = await coordinator.async_mark_skipped(
+            med_id, scheduled_time=scheduled_time, slot=call.data.get(ATTR_SLOT)
+        )
         if not success:
             raise ServiceValidationError(f"Could not mark medication '{med_id}' as skipped.")
 
@@ -209,6 +228,20 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
     hass.services.async_register(
         DOMAIN, SERVICE_RESET_TODAY, handle_reset_today, schema=_SERVICE_BASE_SCHEMA
     )
+    async def handle_notify_caregivers(call: ServiceCall) -> None:
+        med_id: str = call.data[ATTR_MEDICATION_ID]
+        coordinator = _get_coordinator(hass, med_id)
+        if not await coordinator.async_notify_caregivers(med_id, call.data.get(ATTR_MESSAGE)):
+            raise ServiceValidationError(
+                f"No caregivers are configured for the person of medication '{med_id}'."
+            )
+
     hass.services.async_register(
         DOMAIN, SERVICE_ADJUST_STOCK, handle_adjust_stock, schema=_ADJUST_STOCK_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_NOTIFY_CAREGIVERS,
+        handle_notify_caregivers,
+        schema=_NOTIFY_CAREGIVERS_SCHEMA,
     )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
@@ -11,6 +12,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.selector import NumberSelector
 
 from .compat import get_coordinator
@@ -21,10 +23,13 @@ from .const import (
     CONF_AS_NEEDED_MAX_PER_DAY,
     CONF_AS_NEEDED_MIN_HOURS,
     CONF_CURRENT_STOCK,
+    CONF_DOSE_WINDOW_HOURS,
+    CONF_INTERVAL_DAYS,
     CONF_MED_DAYS,
     CONF_MED_DOSE,
     CONF_MED_NAME,
     CONF_MED_NOTES,
+    CONF_MED_PRIORITY,
     CONF_MED_TIMES,
     CONF_MED_TYPE,
     CONF_LEGACY_ENTRY_ID,
@@ -53,6 +58,13 @@ from .const import (
     CONF_NOTIF_TAKEN_MESSAGE,
     CONF_NOTIF_TAKEN_TITLE,
     CONF_NOTIF_TARGET,
+    CONF_PERSON_CAREGIVER_TARGETS,
+    CONF_PERSON_ENTITY,
+    CONF_PERSON_ESCALATION,
+    CONF_PERSON_ID,
+    CONF_PERSON_NAME,
+    CONF_PERSON_NOTIFY_TARGETS,
+    CONF_START_DATE,
     CONF_STOCK_LOW_THRESHOLD,
     CONF_STOCK_PER_DOSE,
     CONF_STOCK_TRACKING_ENABLED,
@@ -72,8 +84,11 @@ from .const import (
     IOS_SOUND_MODE_OPTIONS,
     MED_TYPE_AS_NEEDED,
     MED_TYPE_SCHEDULED,
+    NO_PERSON,
     NOTIF_SOUND_KEYS_BY_TYPE,
 )
+from .escalation import PRIORITY_NORMAL, PROFILE_STANDARD
+from .schedule import DEFAULT_DOSE_WINDOW_HOURS
 
 from .legacy import async_find_legacy_sources, async_load_legacy_data
 from .notification_text import notification_template
@@ -111,6 +126,68 @@ def _validate_days(days_raw: str) -> list[int]:
                 f"Invalid day '{part}'. Use mon/tue/wed/thu/fri/sat/sun or 0-6."
             )
     return sorted(set(result))
+
+
+def _validate_start_date(raw: str) -> str | None:
+    """Accept an empty value or an ISO date (YYYY-MM-DD)."""
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw).isoformat()
+    except ValueError as err:
+        raise vol.Invalid(f"Invalid date '{raw}'. Use YYYY-MM-DD.") from err
+
+
+def _schedule_schema_fields(med: dict[str, Any] | None = None) -> dict[Any, Any]:
+    """Return the dose window and long-interval fields of a scheduled medication."""
+    med = med or {}
+    return {
+        vol.Optional(
+            CONF_DOSE_WINDOW_HOURS,
+            default=med.get(CONF_DOSE_WINDOW_HOURS, DEFAULT_DOSE_WINDOW_HOURS),
+        ): vol.All(
+            NumberSelector({"min": 0.5, "max": 168, "step": 0.5, "mode": "box"}),
+            vol.Coerce(float),
+        ),
+        vol.Optional(
+            CONF_INTERVAL_DAYS, default=med.get(CONF_INTERVAL_DAYS, 1)
+        ): vol.All(
+            NumberSelector({"min": 1, "max": 365, "step": 1, "mode": "box"}),
+            vol.Coerce(int),
+        ),
+        vol.Optional(CONF_START_DATE, default=med.get(CONF_START_DATE) or ""): str,
+    }
+
+
+def _schedule_config_from_input(
+    user_input: dict[str, Any], errors: dict[str, str]
+) -> dict[str, Any]:
+    """Read the schedule fields, recording validation errors by field."""
+    try:
+        start_date = _validate_start_date(user_input.get(CONF_START_DATE, ""))
+    except vol.Invalid:
+        errors[CONF_START_DATE] = "invalid_date_format"
+        start_date = None
+    return {
+        CONF_DOSE_WINDOW_HOURS: user_input.get(CONF_DOSE_WINDOW_HOURS, DEFAULT_DOSE_WINDOW_HOURS),
+        CONF_INTERVAL_DAYS: user_input.get(CONF_INTERVAL_DAYS, 1),
+        CONF_START_DATE: start_date,
+    }
+
+
+def _person_choices(persons: list[dict[str, Any]]) -> dict[str, str]:
+    """Return {person_id: name}, starting with the "no one" choice."""
+    return {NO_PERSON: "—", **{p["id"]: p[CONF_PERSON_NAME] for p in persons}}
+
+
+def _person_entity_choices(hass: Any) -> dict[str, str]:
+    """Return {entity_id: friendly name} for Home Assistant person entities."""
+    choices = {"": "—"}
+    for entity_id in sorted(hass.states.async_entity_ids("person")):
+        state = hass.states.get(entity_id)
+        choices[entity_id] = state.attributes.get("friendly_name", entity_id) if state else entity_id
+    return choices
 
 
 def _stock_schema_fields(med: dict[str, Any] | None = None) -> dict[Any, Any]:
@@ -324,6 +401,7 @@ class MedicationOptionsFlow(OptionsFlow):
         self._override_med_id: str | None = None
         self._add_med_base: dict[str, Any] | None = None
         self._edit_med_base: dict[str, Any] | None = None
+        self._edit_person_id: str | None = None
 
     # ------------------------------------------------------------------
     # Main menu
@@ -343,6 +421,8 @@ class MedicationOptionsFlow(OptionsFlow):
                 return await self.async_step_remove_medication()
             if action == "notifications":
                 return await self.async_step_notifications()
+            if action == "persons":
+                return await self.async_step_persons()
             if action == "edit":
                 return await self.async_step_select_medication()
             if action.startswith("edit:"):
@@ -354,6 +434,7 @@ class MedicationOptionsFlow(OptionsFlow):
             "add": "Add new medication",
             **({"edit": "Edit a medication"} if meds else {}),
             "remove": "Remove a medication",
+            "persons": "Persons and caregivers",
             "notifications": "Notifications",
             "done": "Save and Finish",
         }
@@ -410,6 +491,7 @@ class MedicationOptionsFlow(OptionsFlow):
                         }
                     ),
                     vol.Optional(CONF_MED_NOTES, default=""): str,
+                    **await self._assignment_fields(),
                 }
             ),
         )
@@ -437,6 +519,7 @@ class MedicationOptionsFlow(OptionsFlow):
                 errors[CONF_MED_DAYS] = "invalid_day_format"
                 days = []
 
+            schedule = _schedule_config_from_input(user_input, errors)
             if not errors:
                 base = self._add_med_base or {}
                 coordinator = get_coordinator(self.hass, self._entry)
@@ -448,6 +531,8 @@ class MedicationOptionsFlow(OptionsFlow):
                         "times": times,
                         "days": days,
                         "notes": base.get(CONF_MED_NOTES, ""),
+                        **_assignment_from_input(base),
+                        **schedule,
                         **_stock_config_from_input(user_input),
                     }
                 )
@@ -459,6 +544,7 @@ class MedicationOptionsFlow(OptionsFlow):
                 {
                     vol.Optional(CONF_MED_TIMES, default=""): str,
                     vol.Optional(CONF_MED_DAYS, default=""): str,
+                    **_schedule_schema_fields(),
                     **_stock_schema_fields(),
                 }
             ),
@@ -484,6 +570,7 @@ class MedicationOptionsFlow(OptionsFlow):
                     "times": [],
                     "days": [],
                     "notes": base.get(CONF_MED_NOTES, ""),
+                    **_assignment_from_input(base),
                     "as_needed_max_per_day": user_input.get(CONF_AS_NEEDED_MAX_PER_DAY, DEFAULT_AS_NEEDED_MAX_PER_DAY),
                     "as_needed_max_per_24h": user_input.get(CONF_AS_NEEDED_MAX_PER_24H, DEFAULT_AS_NEEDED_MAX_PER_24H),
                     "as_needed_min_hours": user_input.get(CONF_AS_NEEDED_MIN_HOURS, DEFAULT_AS_NEEDED_MIN_HOURS),
@@ -543,6 +630,7 @@ class MedicationOptionsFlow(OptionsFlow):
                         }
                     ),
                     vol.Optional(CONF_MED_NOTES, default=med.get("notes", "")): str,
+                    **await self._assignment_fields(med),
                 }
             ),
         )
@@ -575,6 +663,7 @@ class MedicationOptionsFlow(OptionsFlow):
                 errors[CONF_MED_DAYS] = "invalid_day_format"
                 days = []
 
+            schedule = _schedule_config_from_input(user_input, errors)
             if not errors:
                 base = self._edit_med_base or {}
                 await coordinator.async_update_medication(
@@ -586,6 +675,8 @@ class MedicationOptionsFlow(OptionsFlow):
                         "times": times,
                         "days": days,
                         "notes": base.get(CONF_MED_NOTES, ""),
+                        **_assignment_from_input(base),
+                        **schedule,
                         **_stock_config_from_input(user_input, med),
                     },
                 )
@@ -601,6 +692,7 @@ class MedicationOptionsFlow(OptionsFlow):
                 {
                     vol.Optional(CONF_MED_TIMES, default=times_str): str,
                     vol.Optional(CONF_MED_DAYS, default=days_str): str,
+                    **_schedule_schema_fields(med),
                     **_stock_schema_fields(med),
                 }
             ),
@@ -632,6 +724,7 @@ class MedicationOptionsFlow(OptionsFlow):
                     "times": [],
                     "days": [],
                     "notes": base.get(CONF_MED_NOTES, ""),
+                    **_assignment_from_input(base),
                     "as_needed_max_per_day": user_input.get(CONF_AS_NEEDED_MAX_PER_DAY, DEFAULT_AS_NEEDED_MAX_PER_DAY),
                     "as_needed_max_per_24h": user_input.get(CONF_AS_NEEDED_MAX_PER_24H, DEFAULT_AS_NEEDED_MAX_PER_24H),
                     "as_needed_min_hours": user_input.get(CONF_AS_NEEDED_MIN_HOURS, DEFAULT_AS_NEEDED_MIN_HOURS),
@@ -684,6 +777,173 @@ class MedicationOptionsFlow(OptionsFlow):
                     vol.Required("medication_id"): vol.In(
                         {m["id"]: m["name"] for m in meds}
                     ),
+                }
+            ),
+        )
+
+    # ------------------------------------------------------------------
+    # Medication: person and priority fields shared by add and edit
+    # ------------------------------------------------------------------
+
+    async def _assignment_fields(self, med: dict[str, Any] | None = None) -> dict[Any, Any]:
+        med = med or {}
+        persons = get_coordinator(self.hass, self._entry).persons
+        return {
+            vol.Optional(
+                CONF_PERSON_ID, default=med.get(CONF_PERSON_ID) or NO_PERSON
+            ): vol.In(_person_choices(persons)),
+            vol.Optional(
+                CONF_MED_PRIORITY, default=med.get(CONF_MED_PRIORITY, PRIORITY_NORMAL)
+            ): await async_select(
+                self.hass, self.context, "priority",
+                {
+                    "normal": "Normal",
+                    "important": "Important (family is told when it is late)",
+                    "critical": "Life-critical (always loud, family is told early)",
+                },
+            ),
+        }
+
+    # ------------------------------------------------------------------
+    # Persons and caregivers
+    # ------------------------------------------------------------------
+
+    async def async_step_persons(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        persons = get_coordinator(self.hass, self._entry).persons
+        if user_input is not None:
+            action = user_input.get("action")
+            if action == "add":
+                self._edit_person_id = None
+                return await self.async_step_person()
+            if action == "edit":
+                return await self.async_step_select_person()
+            if action == "remove":
+                return await self.async_step_remove_person()
+            return await self.async_step_init()
+
+        action_labels = {
+            "add": "Add a person",
+            **({"edit": "Edit a person", "remove": "Remove a person"} if persons else {}),
+            "back": "Back",
+        }
+        return self.async_show_form(
+            step_id="persons",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("action", default="back" if persons else "add"): await async_select(
+                        self.hass, self.context, "person_action", action_labels
+                    ),
+                }
+            ),
+            description_placeholders={
+                "persons": ", ".join(p[CONF_PERSON_NAME] for p in persons) or "—"
+            },
+        )
+
+    async def async_step_select_person(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        persons = get_coordinator(self.hass, self._entry).persons
+        if user_input is not None:
+            self._edit_person_id = user_input[CONF_PERSON_ID]
+            return await self.async_step_person()
+        return self.async_show_form(
+            step_id="select_person",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_PERSON_ID): vol.In(
+                        {p["id"]: p[CONF_PERSON_NAME] for p in persons}
+                    )
+                }
+            ),
+        )
+
+    async def async_step_person(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Add or edit one person with their phones, caregivers and nag level."""
+        coordinator = get_coordinator(self.hass, self._entry)
+        person = coordinator.get_person(self._edit_person_id) or {}
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            name = user_input.get(CONF_PERSON_NAME, "").strip()
+            if not name:
+                errors[CONF_PERSON_NAME] = "name_required"
+            else:
+                config = {
+                    CONF_PERSON_NAME: name,
+                    CONF_PERSON_ENTITY: user_input.get(CONF_PERSON_ENTITY) or None,
+                    CONF_PERSON_NOTIFY_TARGETS: list(user_input.get(CONF_PERSON_NOTIFY_TARGETS, [])),
+                    CONF_PERSON_CAREGIVER_TARGETS: list(
+                        user_input.get(CONF_PERSON_CAREGIVER_TARGETS, [])
+                    ),
+                    CONF_PERSON_ESCALATION: user_input.get(CONF_PERSON_ESCALATION, PROFILE_STANDARD),
+                }
+                if person:
+                    await coordinator.async_update_person(person["id"], config)
+                else:
+                    await coordinator.async_add_person(config)
+                return await self.async_step_persons()
+
+        # Keep targets of phones that are currently offline selectable.
+        notify_services = _get_notify_services(self.hass)
+        notify_services.pop(DEFAULT_NOTIFY_TARGET, None)
+        for target in (
+            *person.get(CONF_PERSON_NOTIFY_TARGETS, []),
+            *person.get(CONF_PERSON_CAREGIVER_TARGETS, []),
+        ):
+            notify_services.setdefault(target, target)
+        current_entity = person.get(CONF_PERSON_ENTITY) or ""
+        entity_choices = _person_entity_choices(self.hass)
+        entity_choices.setdefault(current_entity, current_entity)
+
+        return self.async_show_form(
+            step_id="person",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_PERSON_NAME, default=person.get(CONF_PERSON_NAME, "")): str,
+                    vol.Optional(CONF_PERSON_ENTITY, default=current_entity): vol.In(entity_choices),
+                    vol.Optional(
+                        CONF_PERSON_NOTIFY_TARGETS,
+                        default=person.get(CONF_PERSON_NOTIFY_TARGETS, []),
+                    ): cv.multi_select(notify_services),
+                    vol.Optional(
+                        CONF_PERSON_ESCALATION,
+                        default=person.get(CONF_PERSON_ESCALATION, PROFILE_STANDARD),
+                    ): await async_select(
+                        self.hass, self.context, "escalation_profile",
+                        {
+                            "standard": "Standard (uses the notification settings)",
+                            "persistent": "Persistent (every 15 min, gets loud)",
+                            "relentless": "Relentless (every 5 min, always loud)",
+                        },
+                    ),
+                    vol.Optional(
+                        CONF_PERSON_CAREGIVER_TARGETS,
+                        default=person.get(CONF_PERSON_CAREGIVER_TARGETS, []),
+                    ): cv.multi_select(notify_services),
+                }
+            ),
+            errors=errors,
+        )
+
+    async def async_step_remove_person(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        coordinator = get_coordinator(self.hass, self._entry)
+        if user_input is not None:
+            await coordinator.async_remove_person(user_input[CONF_PERSON_ID])
+            return await self.async_step_persons()
+        return self.async_show_form(
+            step_id="remove_person",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_PERSON_ID): vol.In(
+                        {p["id"]: p[CONF_PERSON_NAME] for p in coordinator.persons}
+                    )
                 }
             ),
         )
@@ -1176,6 +1436,15 @@ class MedicationOptionsFlow(OptionsFlow):
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def _assignment_from_input(base: dict[str, Any]) -> dict[str, Any]:
+    """Read person and priority from the first medication step."""
+    person_id = base.get(CONF_PERSON_ID, NO_PERSON)
+    return {
+        CONF_PERSON_ID: None if person_id == NO_PERSON else person_id,
+        CONF_MED_PRIORITY: base.get(CONF_MED_PRIORITY, PRIORITY_NORMAL),
+    }
 
 
 def _notification_config_from_input(

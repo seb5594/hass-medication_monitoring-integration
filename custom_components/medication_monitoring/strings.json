@@ -40,7 +40,9 @@
           "name": "Medication name",
           "dose": "Dose (e.g. 10mg)",
           "med_type": "Medication type",
-          "notes": "Notes"
+          "notes": "Notes",
+          "person_id": "Person",
+          "priority": "Priority"
         }
       },
       "edit_medication": {
@@ -49,7 +51,9 @@
           "name": "Medication name",
           "dose": "Dose",
           "med_type": "Medication type",
-          "notes": "Notes"
+          "notes": "Notes",
+          "person_id": "Person",
+          "priority": "Priority"
         }
       },
       "remove_medication": {
@@ -160,7 +164,13 @@
           "stock_tracking_enabled": "Track stock for this medication",
           "current_stock": "Current stock",
           "stock_per_dose": "Units used per dose",
-          "stock_low_threshold": "Alert when stock falls to or below"
+          "stock_low_threshold": "Alert when stock falls to or below",
+          "dose_window_hours": "Dose window in hours (time to take a dose before it counts as missed)",
+          "interval_days": "Repeat every N days (1 = daily or on the chosen weekdays)",
+          "start_date": "First day (YYYY-MM-DD, needed for every-N-days schedules)"
+        },
+        "data_description": {
+          "dose_window_hours": "The streak only breaks when this window closes without the dose. It never reaches past the next scheduled dose."
         }
       },
       "add_medication_as_needed": {
@@ -185,7 +195,13 @@
           "stock_tracking_enabled": "Track stock for this medication",
           "current_stock": "Current stock",
           "stock_per_dose": "Units used per dose",
-          "stock_low_threshold": "Alert when stock falls to or below"
+          "stock_low_threshold": "Alert when stock falls to or below",
+          "dose_window_hours": "Dose window in hours (time to take a dose before it counts as missed)",
+          "interval_days": "Repeat every N days (1 = daily or on the chosen weekdays)",
+          "start_date": "First day (YYYY-MM-DD, needed for every-N-days schedules)"
+        },
+        "data_description": {
+          "dose_window_hours": "The streak only breaks when this window closes without the dose. It never reaches past the next scheduled dose."
         }
       },
       "edit_medication_as_needed": {
@@ -206,11 +222,44 @@
         "data": {
           "medication_id": "Medication"
         }
+      },
+      "persons": {
+        "title": "Persons and caregivers",
+        "description": "Assign medications to persons so each one gets their own reminders, nag level and family alerts.\n\nConfigured persons: {persons}",
+        "data": {
+          "action": "Action"
+        }
+      },
+      "select_person": {
+        "title": "Edit a person",
+        "data": {
+          "person_id": "Person"
+        }
+      },
+      "remove_person": {
+        "title": "Remove a person",
+        "description": "Their medications stay and become unassigned.",
+        "data": {
+          "person_id": "Person"
+        }
+      },
+      "person": {
+        "title": "Person",
+        "description": "Reminders go to the selected phones. Caregivers are family members who are told when an important dose is late or missed.",
+        "data": {
+          "name": "Name",
+          "person_entity_id": "Home Assistant person (optional)",
+          "notify_targets": "Send reminders to",
+          "escalation_profile": "Reminder intensity",
+          "caregiver_targets": "Caregivers to alert"
+        }
       }
     },
     "error": {
       "invalid_time_format": "Invalid time format. Use HH:MM, comma-separated (e.g. 08:00, 20:00).",
-      "invalid_day_format": "Invalid day format. Use mon/tue/wed/thu/fri/sat/sun, comma-separated."
+      "invalid_day_format": "Invalid day format. Use mon/tue/wed/thu/fri/sat/sun, comma-separated.",
+      "invalid_date_format": "Invalid date. Use YYYY-MM-DD, e.g. 2026-12-24.",
+      "name_required": "Please enter a name."
     }
   },
   "title": "Medication Monitoring",
@@ -221,7 +270,8 @@
         "edit": "Edit medication",
         "remove": "Remove medication",
         "notifications": "Notifications",
-        "done": "Save and finish"
+        "done": "Save and finish",
+        "persons": "Persons and caregivers"
       }
     },
     "notification_action": {
@@ -264,6 +314,28 @@
         "high": "High",
         "max": "Maximum"
       }
+    },
+    "priority": {
+      "options": {
+        "normal": "Normal",
+        "important": "Important (family is told when it is late)",
+        "critical": "Life-critical (always loud, family is told early)"
+      }
+    },
+    "escalation_profile": {
+      "options": {
+        "standard": "Standard (uses the notification settings)",
+        "persistent": "Persistent (every 15 min, gets loud)",
+        "relentless": "Relentless (every 5 min, always loud)"
+      }
+    },
+    "person_action": {
+      "options": {
+        "add": "Add a person",
+        "edit": "Edit a person",
+        "remove": "Remove a person",
+        "back": "Back"
+      }
     }
   },
   "entity": {
@@ -275,7 +347,18 @@
         "name": "Last Taken"
       },
       "streak": {
-        "name": "Streak"
+        "name": "Streak",
+        "state_attributes": {
+          "streak_since": {
+            "name": "Streak since"
+          },
+          "last_missed": {
+            "name": "Last missed"
+          },
+          "adherence_percent": {
+            "name": "Adherence (30 days)"
+          }
+        }
       },
       "taken_today": {
         "name": "Taken Today"
@@ -312,6 +395,86 @@
     "number": {
       "stock_number": {
         "name": "Stock"
+      }
+    }
+  },
+  "services": {
+    "mark_taken": {
+      "name": "Mark taken",
+      "description": "Logs a dose as taken. Without a slot or time the open dose is used.",
+      "fields": {
+        "medication_id": {
+          "name": "Medication ID",
+          "description": "The unique ID of the medication (found in the entity attributes)."
+        },
+        "scheduled_time": {
+          "name": "Scheduled time",
+          "description": "The scheduled dose time (HH:MM) this action belongs to."
+        },
+        "slot": {
+          "name": "Dose slot",
+          "description": "The exact dose (YYYY-MM-DDTHH:MM), e.g. to log a forgotten dose later."
+        },
+        "taken_at": {
+          "name": "Taken at",
+          "description": "When the dose was taken. Defaults to now."
+        }
+      }
+    },
+    "mark_skipped": {
+      "name": "Mark skipped",
+      "description": "Logs a dose as deliberately skipped. Skipping does not break the streak.",
+      "fields": {
+        "medication_id": {
+          "name": "Medication ID",
+          "description": "The unique ID of the medication (found in the entity attributes)."
+        },
+        "scheduled_time": {
+          "name": "Scheduled time",
+          "description": "The scheduled dose time (HH:MM) this action belongs to."
+        },
+        "slot": {
+          "name": "Dose slot",
+          "description": "The exact dose (YYYY-MM-DDTHH:MM), e.g. to log a forgotten dose later."
+        }
+      }
+    },
+    "reset_today": {
+      "name": "Reset today",
+      "description": "Removes today's taken and skipped entries of a medication.",
+      "fields": {
+        "medication_id": {
+          "name": "Medication ID",
+          "description": "The unique ID of the medication (found in the entity attributes)."
+        }
+      }
+    },
+    "adjust_stock": {
+      "name": "Adjust stock",
+      "description": "Adds to or removes from the stock of a medication.",
+      "fields": {
+        "medication_id": {
+          "name": "Medication ID",
+          "description": "The unique ID of the medication (found in the entity attributes)."
+        },
+        "amount": {
+          "name": "Amount",
+          "description": "Quantity to add (positive) or remove (negative)."
+        }
+      }
+    },
+    "notify_caregivers": {
+      "name": "Notify caregivers",
+      "description": "Sends an alert to the caregivers of the person a medication belongs to.",
+      "fields": {
+        "medication_id": {
+          "name": "Medication ID",
+          "description": "The unique ID of the medication (found in the entity attributes)."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Optional custom text instead of the default alert."
+        }
       }
     }
   }
