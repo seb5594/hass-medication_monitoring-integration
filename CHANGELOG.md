@@ -5,6 +5,25 @@ a non-negative build number starting at `0` for each day (for example, `2026.02.
 Release tags and titles use the version without a `v` prefix.
 Existing releases retain their original version numbers.
 
+## 2026.12.21
+
+- Assign medications to persons with their own phones, reminder intensity and caregivers.
+- Replace the midnight reset with per-dose windows (24 hours by default, never past the next
+  dose). Streaks now count days without a missed window, survive log pruning and report the
+  adherence of the last 30 days; existing streaks are carried over on upgrade.
+- Alert caregivers when an important or life-critical dose is late or missed, send an
+  all-clear once it was taken, and add the `notify_caregivers` service.
+- Add the *Persistent* and *Relentless* reminder intensities, which repeat every 15 or
+  5 minutes and switch to sounds that bypass silent mode.
+- Support schedules that repeat every N days, e.g. monthly or quarterly treatments.
+- Add the `slot` parameter to `mark_taken` and `mark_skipped` to log a forgotten dose later.
+- Card: filter by person, show the streak and dose window, notify family from overdue
+  doses, add a visual editor, escape all values before rendering and only re-render when
+  medication entities change.
+- Detect iPhones from the mobile app registration instead of the deprecated device registry
+  mapping, and use Home Assistant's time zone for skipped doses and daily counts.
+- The streak sensor is now a measurement, because a streak can drop back to zero.
+
 ## 2026.11.19.0
 
 - Publish the release tag and title without a leading `v`.

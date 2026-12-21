@@ -19,14 +19,22 @@
 </p>
 <!-- header:end -->
 
-Track medications, scheduled doses, streaks, and overdue alerts — entirely local, no cloud, no app required.
+Medication adherence for the whole household: every person gets their own medications,
+reminders that escalate as long as a dose stays open, and family members who are alerted
+when an important dose is late or missed — entirely local, no cloud, no extra app.
 
 ---
 
 ## Features
 
+- **Persons** — assign each medication to a person with their own phones, reminder intensity and caregivers
+- **Dose windows instead of a midnight reset** — every dose has its own window (24 hours by default) before it counts as missed, so a late evening dose taken after midnight still counts
+- **Honest streaks** — the streak counts days without a missed dose window, survives midnight and long-term log pruning, and reports the adherence of the last 30 days
+- **Caregiver alerts** — mark medications as *important* or *life-critical*; family members are notified when such a dose is late, when it was missed, and with an all-clear once it was taken — or on demand from the card
+- **Reminder intensity per person** — *Standard*, *Persistent* (every 15 minutes, gets loud) or *Relentless* (every 5 minutes, always loud) for people who need more than one nudge
+- **Long intervals** — every N days (e.g. monthly or quarterly treatments) besides fixed weekdays
 - **Two medication types** — scheduled (fixed times of day) and as-needed/PRN (dose-limit tracking)
-- **Sensors** for next dose time, last taken timestamp, streak (consecutive days taken), and doses taken today
+- **Sensors** for next dose time, last taken timestamp, streak (days without a missed dose), and doses taken today
 - **Binary sensors** for overdue detection (with configurable grace period) and due-soon alerts (within 60 minutes) for scheduled meds; availability tracking for PRN meds
 - **Button entities** to mark doses as taken or skipped — appear automatically on the device page
 - **Optional stock tracking** — record a current stock level per medication and it's automatically decremented each time a dose is taken, with a low-stock sensor and alert so you never run out
@@ -34,8 +42,8 @@ Track medications, scheduled doses, streaks, and overdue alerts — entirely loc
 - **Per-medication notification overrides** — enable or disable individual alert types per medication, overriding the global settings
 - **Services** to mark doses taken or skipped, reset today's log, and adjust stock (e.g. after a refill)
 - **Full UI configuration** — add, edit, and remove medications via the Home Assistant UI (no YAML required)
-- **Lovelace card** — a custom dashboard card showing all medications with status and action buttons, registered automatically
-- **Persistent storage** — survives restarts; today's log is pruned automatically at midnight
+- **Lovelace card** — shows everyone or a single person, with streak, dose window and action buttons; registered automatically and editable in the visual card editor
+- **Persistent storage** — survives restarts; the dose log keeps the last 90 days
 
 ---
 
@@ -101,8 +109,8 @@ disabled until you explicitly re-enable it.
 
 1. Go to **Settings → Devices & Services → Add Integration**
 2. Search for **Medication Monitoring**
-3. Give it a name (useful if you want multiple trackers, e.g. one per person)
-4. Click **Configure** to add your first medication
+3. Give it a name, e.g. your household
+4. Click **Configure**, add the people under **Persons and caregivers**, then add their medications
 
 ---
 
@@ -118,6 +126,8 @@ Click **Configure** on the integration card, choose **Add new medication**, and 
 | Dose | Optional dose description | `100mg` |
 | Medication type | Scheduled or as-needed | `Scheduled` |
 | Notes | Optional reminder notes | `Take with food` |
+| Person | Who takes it (leave empty for household medications) | `Oma` |
+| Priority | *Normal*, *Important* or *Life-critical* — decides when caregivers are told | `Life-critical` |
 
 Depending on the type selected, you will then be prompted for type-specific settings (see below).
 
@@ -128,7 +138,56 @@ Depending on the type selected, you will then be prompted for type-specific sett
 | Scheduled times | Comma-separated HH:MM (24-hour) | `08:00, 20:00` |
 | Days | Days of week (leave blank = every day) | `mon, wed, fri` |
 
+| Dose window (hours) | How long a dose may stay open before it counts as missed | `24` |
+| Repeat every N days | `1` = daily (or on the chosen days); `30` = monthly, `90` = quarterly | `1` |
+| First day | Start date for every-N-days schedules (`YYYY-MM-DD`, empty = today) | `2026-12-01` |
+
 Days can be entered as `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`.
+
+### Dose windows and streaks
+
+Older versions judged every dose by the calendar day: at midnight everything reset, and a
+dose taken at 00:30 for the evening before broke the streak. Now every dose has its own
+**dose window**. It starts at the scheduled time and lasts for the configured hours, but
+never reaches past the next scheduled dose of the same medication — so there is never more
+than one open dose and a late dose cannot be confused with the next one.
+
+- While the window is open, the dose shows as **Take now** and later as **Overdue**.
+- When the window closes without the dose, it counts as **missed** and the streak breaks.
+- Skipping a dose is a conscious decision and neither breaks nor extends the streak.
+- Tapping **Mark taken** up to two hours early counts for the upcoming dose.
+- A forgotten dose can be logged later with the `slot` parameter of `mark_taken`.
+
+The **streak** counts the days since the first taken dose after the most recent miss,
+including today. It is remembered separately, so it keeps growing after 90 days even
+though older log entries are removed. Its attributes show when the streak started, the
+last missed dose and the adherence of the last 30 days. After upgrading, existing streaks
+are carried over and the dose windows are judged from the upgrade on.
+
+### Persons and caregivers
+
+Under **Configure → Persons and caregivers** you add the people in your household:
+
+| Field | Description |
+|-------|-------------|
+| Name | Shown on the card and in notifications |
+| Home Assistant person | Optional link to a `person.*` entity, which the card can filter by |
+| Send reminders to | The person's own phones. Without any, the global notify service is used |
+| Reminder intensity | See below |
+| Caregivers to alert | Phones of family members who should know when something is wrong |
+
+**Reminder intensity**
+
+| Intensity | Overdue reminders | Loud (bypasses silent mode) | Caregivers after (normal / important / life-critical) |
+|-----------|-------------------|-----------------------------|-------------------------------------------------------|
+| Standard | As configured under Notifications | Only life-critical medications | — / 2 h / 1 h |
+| Persistent | Every 15 min, up to 16 times | From the 3rd reminder | 3 h / 90 min / 45 min |
+| Relentless | Every 5 min until taken, skipped or the window closes | Always | 2 h / 1 h / 30 min |
+
+Choosing *Persistent* or *Relentless* turns overdue reminders on for that person even if
+they are off globally; per-medication overrides still win. When an *important* or
+*life-critical* dose is missed, caregivers get a separate message, and whenever they were
+alerted they also get an all-clear once the dose is marked taken.
 
 ### As-needed (PRN) medications
 
@@ -224,6 +283,8 @@ localized defaults that are used when sending notifications.
 | `{dose}` | Dose description |
 | `{time}` | Scheduled time |
 | `{overdue_since}` | Time the dose became overdue |
+| `{person}` | Name of the person the medication belongs to |
+| `{window_end}` | Time the dose window closes |
 | `{stock}` | Remaining stock quantity (low stock message only) |
 
 ---
@@ -236,7 +297,7 @@ localized defaults that are used when sending notifications.
 |--------|-------------|
 | `sensor.<name>_next_dose` | Datetime of the next scheduled dose |
 | `sensor.<name>_last_taken` | Datetime the medication was last marked taken |
-| `sensor.<name>_streak` | Consecutive days with at least one dose taken |
+| `sensor.<name>_streak` | Days without a missed dose window (see [Dose windows and streaks](#dose-windows-and-streaks)) |
 | `sensor.<name>_taken_today` | Number of doses taken today |
 | `binary_sensor.<name>_overdue` | `on` when a scheduled dose is past its grace period with no entry |
 | `binary_sensor.<name>_due_soon` | `on` when the next dose is within 60 minutes |
@@ -298,7 +359,11 @@ Record that a dose was taken.
 |-----------|----------|-------------|
 | `medication_id` | ✅ | The medication's unique ID (see below) |
 | `scheduled_time` | ❌ | Which scheduled slot this applies to (HH:MM) |
+| `slot` | ❌ | The exact dose, e.g. `2026-12-20T20:00` (see the `open_slot` attribute) |
 | `taken_at` | ❌ | When it was taken (ISO datetime, defaults to now) |
+
+Without `slot` or `scheduled_time` the open dose is used, or the next dose when it is less
+than two hours away.
 
 ### `medication_monitoring.mark_skipped`
 
@@ -308,6 +373,7 @@ Record that a scheduled dose was intentionally skipped (prevents overdue alert f
 |-----------|----------|-------------|
 | `medication_id` | ✅ | The medication's unique ID |
 | `scheduled_time` | ❌ | Which scheduled slot is being skipped |
+| `slot` | ❌ | The exact dose being skipped |
 
 ### `medication_monitoring.reset_today`
 
@@ -325,6 +391,16 @@ Add to or subtract from a medication's current stock level — handy for automat
 |-----------|----------|-------------|
 | `medication_id` | ✅ | The medication's unique ID |
 | `amount` | ✅ | Quantity to add (positive) or remove (negative), e.g. `30` after a refill |
+
+### `medication_monitoring.notify_caregivers`
+
+Send an alert to the caregivers of the person a medication belongs to — the card offers
+the same as a **Notify family** button on overdue doses.
+
+| Parameter | Required | Description |
+|-----------|----------|-------------|
+| `medication_id` | ✅ | The medication's unique ID |
+| `message` | ❌ | Custom text instead of the default alert |
 
 ---
 
@@ -348,6 +424,22 @@ Earlier versions required copying `medication-tracker-card.js` to `config/www` a
 2. Click **Add card**
 3. Scroll to the bottom and select **Custom: Medication Monitoring**
 4. The card automatically discovers all your medications — no configuration needed
+
+Options (all optional, also available in the visual editor):
+
+| Option | Description | Example |
+|--------|-------------|---------|
+| `person` | Only show one person's medications: a person entity, name or id | `person.oma` |
+| `title` | Card title | `Oma's medication` |
+| `show_as_needed` | Include as-needed medications (default `true`) | `false` |
+
+```yaml
+type: custom:medication-monitoring-card
+person: person.oma
+```
+
+With a person selected the card also shows that person's shortest streak and how many
+doses are open right now.
 
 ---
 
