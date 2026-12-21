@@ -55,6 +55,45 @@ def notification_template(
     return templates[key]
 
 
+CAREGIVER_TEMPLATES = {
+    "en": {
+        "alert": (
+            "{person}: {medication} not taken yet",
+            "{person} has not taken {medication} ({dose}) that was due at {time}. "
+            "The dose window closes at {window_end}.",
+        ),
+        "missed": (
+            "{person} missed {medication}",
+            "The {time} dose of {medication} ({dose}) was not taken in time.",
+        ),
+        "resolved": (
+            "{person} took {medication}",
+            "{medication} ({dose}) has been marked as taken. All clear.",
+        ),
+    },
+    "de": {
+        "alert": (
+            "{person}: {medication} noch nicht eingenommen",
+            "{person} hat {medication} ({dose}) von {time} Uhr noch nicht eingenommen. "
+            "Das Einnahmefenster schließt um {window_end} Uhr.",
+        ),
+        "missed": (
+            "{person} hat {medication} verpasst",
+            "Die Dosis {medication} ({dose}) von {time} Uhr wurde nicht rechtzeitig eingenommen.",
+        ),
+        "resolved": (
+            "{person} hat {medication} eingenommen",
+            "{medication} ({dose}) wurde als eingenommen markiert. Entwarnung.",
+        ),
+    },
+}
+
+
+def caregiver_template(kind: str, language: str | None) -> tuple[str, str]:
+    """Return the localized (title, message) for a caregiver notification."""
+    return CAREGIVER_TEMPLATES["de" if _is_german(language) else "en"][kind]
+
+
 def mark_taken_title(language: str | None) -> str:
     """Return the mobile notification action label."""
     return "Als eingenommen markieren" if _is_german(language) else "Mark taken"
