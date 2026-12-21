@@ -38,6 +38,7 @@ from .const import (
     SUFFIX_STREAK,
     SUFFIX_TAKEN_TODAY,
 )
+from .entity import medication_attributes
 from .coordinator import MedicationCoordinator
 
 
@@ -135,13 +136,7 @@ class MedicationBaseSensor(CoordinatorEntity[MedicationCoordinator], SensorEntit
 
     @property
     def _medication_attributes(self):
-        return {
-            "tracker_domain": DOMAIN,
-            "tracker_entry_id": self._entry_id,
-            "medication_id": self._med_id,
-            "medication_name": self._med_name,
-            "medication_role": self._role,
-        }
+        return medication_attributes(self.coordinator, self._entry_id, self._med_id, self._role)
 
     @property
     def extra_state_attributes(self):
@@ -195,11 +190,15 @@ class MedicationNextDoseSensor(MedicationBaseSensor):
         data = self._state_data
         return {
             **self._medication_attributes,
-            "tracker_domain": DOMAIN,
             ATTR_TIMES: data.get(ATTR_TIMES, []),
             ATTR_SCHEDULED_TIME: data.get("next_dose_time"),
             ATTR_DOSE: data.get(ATTR_DOSE, ""),
             ATTR_NOTES: data.get(ATTR_NOTES, ""),
+            "interval_days": data.get("interval_days", 1),
+            "dose_window_hours": data.get("dose_window_hours"),
+            "open_slot": data.get("open_slot"),
+            "open_since": data.get("open_since"),
+            "window_ends_at": data.get("window_ends_at"),
         }
 
 
@@ -247,9 +246,10 @@ class MedicationLastTakenSensor(MedicationBaseSensor):
 
 
 class MedicationStreakSensor(MedicationBaseSensor):
-    """Sensor showing consecutive days with at least one dose taken."""
+    """Days in a row without a missed dose window."""
 
-    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    # A streak can drop back to zero, so it is a measurement, not a counter.
+    _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = "days"
     _attr_translation_key = "streak"
 
@@ -265,6 +265,18 @@ class MedicationStreakSensor(MedicationBaseSensor):
     @property
     def native_value(self) -> int:
         return self._state_data.get(ATTR_STREAK, 0)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        data = self._state_data
+        return {
+            **self._medication_attributes,
+            "streak_since": data.get("streak_since"),
+            "last_missed": data.get("last_missed"),
+            "adherence_percent": data.get("adherence_percent"),
+            "taken_last_30_days": data.get("taken_recent", 0),
+            "missed_last_30_days": data.get("missed_recent", 0),
+        }
 
     @property
     def icon(self) -> str:
@@ -345,7 +357,6 @@ class MedicationNextAvailableSensor(MedicationBaseSensor):
         data = self._state_data
         return {
             **self._medication_attributes,
-            "tracker_domain": DOMAIN,
             "is_available": data.get("is_available", True),
             "doses_taken_today": data.get("doses_taken_today", 0),
             "doses_taken_24h": data.get("doses_taken_24h", 0),

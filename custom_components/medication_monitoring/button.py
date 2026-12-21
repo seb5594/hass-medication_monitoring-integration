@@ -14,7 +14,8 @@ from .const import (
     SUFFIX_MARK_SKIPPED,
     SUFFIX_MARK_TAKEN,
 )
-from .coordinator import MedicationCoordinator, extract_scheduled_time
+from .entity import medication_attributes
+from .coordinator import MedicationCoordinator
 
 
 async def async_setup_entry(
@@ -96,13 +97,7 @@ class MedicationBaseButton(ButtonEntity):
 
     @property
     def _medication_attributes(self):
-        return {
-            "tracker_domain": DOMAIN,
-            "tracker_entry_id": self._entry_id,
-            "medication_id": self._med_id,
-            "medication_name": self._med_name,
-            "medication_role": self._role,
-        }
+        return medication_attributes(self._coordinator, self._entry_id, self._med_id, self._role)
 
     @property
     def extra_state_attributes(self):
@@ -138,11 +133,8 @@ class MedicationMarkTakenButton(MedicationBaseButton):
         return entity_name(self._med_name, "Mark taken", self)
 
     async def async_press(self) -> None:
-        """Handle button press — mark dose taken with correct scheduled_time."""
-        state = self._coordinator.get_med_state(self._med_id)
-        await self._coordinator.async_mark_taken(
-            self._med_id, scheduled_time=extract_scheduled_time(state)
-        )
+        """Log the open dose (or the next one, if it is close) as taken."""
+        await self._coordinator.async_mark_taken(self._med_id)
 
 
 # ---------------------------------------------------------------------------
@@ -165,8 +157,5 @@ class MedicationMarkSkippedButton(MedicationBaseButton):
         return entity_name(self._med_name, "Mark skipped", self)
 
     async def async_press(self) -> None:
-        """Handle button press — mark dose skipped with correct scheduled_time."""
-        state = self._coordinator.get_med_state(self._med_id)
-        await self._coordinator.async_mark_skipped(
-            self._med_id, scheduled_time=extract_scheduled_time(state)
-        )
+        """Log the open dose (or the next one, if it is close) as skipped."""
+        await self._coordinator.async_mark_skipped(self._med_id)

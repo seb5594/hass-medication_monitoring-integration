@@ -28,6 +28,7 @@ from .const import (
     SUFFIX_LOW_STOCK,
     SUFFIX_OVERDUE,
 )
+from .entity import medication_attributes
 from .coordinator import MedicationCoordinator
 
 
@@ -117,13 +118,7 @@ class MedicationBaseBinarySensor(CoordinatorEntity[MedicationCoordinator], Binar
 
     @property
     def _medication_attributes(self):
-        return {
-            "tracker_domain": DOMAIN,
-            "tracker_entry_id": self._entry_id,
-            "medication_id": self._med_id,
-            "medication_name": self._med_name,
-            "medication_role": self._role,
-        }
+        return medication_attributes(self.coordinator, self._entry_id, self._med_id, self._role)
 
     @property
     def extra_state_attributes(self):
@@ -178,6 +173,7 @@ class MedicationOverdueSensor(MedicationBaseBinarySensor):
         return {
             **self._medication_attributes,
             "overdue_since": data.get("overdue_since"),
+            "window_ends_at": data.get("window_ends_at"),
             ATTR_DOSE: data.get(ATTR_DOSE, ""),
             ATTR_TIMES: data.get(ATTR_TIMES, []),
             ATTR_NOTES: data.get(ATTR_NOTES, ""),

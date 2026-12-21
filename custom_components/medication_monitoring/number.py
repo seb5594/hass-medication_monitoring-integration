@@ -17,6 +17,7 @@ from .const import (
     DOMAIN,
     SUFFIX_STOCK_NUMBER,
 )
+from .entity import medication_attributes
 from .coordinator import MedicationCoordinator
 
 
@@ -106,13 +107,7 @@ class MedicationStockNumber(CoordinatorEntity[MedicationCoordinator], NumberEnti
 
     @property
     def _medication_attributes(self):
-        return {
-            "tracker_domain": DOMAIN,
-            "tracker_entry_id": self._entry_id,
-            "medication_id": self._med_id,
-            "medication_name": self._med_name,
-            "medication_role": self._role,
-        }
+        return medication_attributes(self.coordinator, self._entry_id, self._med_id, self._role)
 
     @property
     def extra_state_attributes(self):

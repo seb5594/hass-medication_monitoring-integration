@@ -17,6 +17,31 @@ CONF_MED_NOTES = "notes"
 STORAGE_KEY = f"{DOMAIN}_data"
 LEGACY_STORAGE_KEY = f"{LEGACY_DOMAIN}_data"
 STORAGE_VERSION = 1
+# Layout of the stored data inside the Store. 1 = upstream layout, 2 adds
+# persons, dose windows and remembered streaks. Migrated in code so older
+# releases can still read the file after a downgrade.
+DATA_SCHEMA = 2
+LOG_RETENTION_DAYS = 90
+ADHERENCE_RECENT_DAYS = 30
+
+# Persons
+CONF_PERSONS = "persons"
+CONF_PERSON_ID = "person_id"
+CONF_PERSON_NAME = "name"
+CONF_PERSON_ENTITY = "person_entity_id"
+CONF_PERSON_NOTIFY_TARGETS = "notify_targets"
+CONF_PERSON_CAREGIVER_TARGETS = "caregiver_targets"
+CONF_PERSON_ESCALATION = "escalation_profile"
+NO_PERSON = "none"
+
+# Dose windows, priorities and long intervals (per medication)
+CONF_MED_PRIORITY = "priority"
+CONF_DOSE_WINDOW_HOURS = "dose_window_hours"
+CONF_INTERVAL_DAYS = "interval_days"
+CONF_START_DATE = "start_date"
+TRACKING_SINCE = "tracking_since"
+STREAK_SINCE = "streak_since"
+DEFAULT_INTERVAL_DAYS = 1
 
 # Sensor unique id suffixes
 SUFFIX_NEXT_DOSE = "next_dose"
@@ -36,6 +61,7 @@ SERVICE_MARK_TAKEN = "mark_taken"
 SERVICE_MARK_SKIPPED = "mark_skipped"
 SERVICE_RESET_TODAY = "reset_today"
 SERVICE_ADJUST_STOCK = "adjust_stock"
+SERVICE_NOTIFY_CAREGIVERS = "notify_caregivers"
 
 # Attr keys used in service calls & state attributes
 ATTR_MEDICATION_ID = "medication_id"
@@ -43,6 +69,8 @@ ATTR_TAKEN_AT = "taken_at"
 ATTR_DOSE = "dose"
 ATTR_NOTES = "notes"
 ATTR_SCHEDULED_TIME = "scheduled_time"
+ATTR_SLOT = "slot"
+ATTR_MESSAGE = "message"
 ATTR_TIMES = "times"
 ATTR_DAYS = "days"
 ATTR_STREAK = "streak"
@@ -96,7 +124,8 @@ CONF_NOTIFICATIONS = "notifications"
 # Tag used on due/due-soon/overdue push notifications so a repeat replaces
 # (rather than stacks on top of) the previous one, and so marking a dose
 # taken or skipped can explicitly clear any pending reminder on the device.
-REMINDER_NOTIFICATION_TAG_PREFIX = "medication_community_reminder_"
+REMINDER_NOTIFICATION_TAG_PREFIX = "medication_monitoring_reminder_"
+CAREGIVER_NOTIFICATION_TAG_PREFIX = "medication_monitoring_caregiver_"
 
 # Global defaults keys
 CONF_NOTIF_TARGET = "notify_target"
