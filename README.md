@@ -82,8 +82,8 @@ The Community edition uses the Home Assistant domain `medication_monitoring`. Th
    source is no longer offered, and restarting the integration never overwrites its new data with
    the old snapshot. The previous tracker's local store is kept for rollback.
 5. Update automations to use the new entities and `medication_monitoring.*` actions.
-   Replace `custom:medication-tracker-card` with `custom:medication-monitoring-card` in
-   dashboard YAML, or select **Medication Monitoring** in the card picker.
+   Existing `custom:medication-tracker-card` cards keep working and show the new card; for new
+   dashboards use `custom:medication-monitoring-card` or pick **Medication Monitoring** in the card picker.
 
 The import works without the old integration's code being installed. Former users can recover a
 profile only if its `medication_tracker_data_<entry_id>` store still exists in Home Assistant's
@@ -406,7 +406,14 @@ the same as a **Notify family** button on overdue doses.
 
 ## Lovelace Dashboard Card
 
-A custom card is included that shows all your medications in one place, including status, next dose time, last taken, streak, doses taken today, and Mark taken / Skip dose buttons. Medications with stock tracking enabled also show the current stock level and a **Top up stock** button.
+A custom card is included that shows what needs to be taken at a glance:
+
+- **Sorted by urgency** — overdue and open doses come first, then upcoming ones, then everything already done for today
+- **One line that says what to do** — "Take now · window closes in 2 h 30 min", "Next dose tomorrow 08:00" or "Done for today"
+- **Household view** — without a person filter the list is split into one section per person, the person with the most urgent dose first; a summary shows how many of today's doses are taken
+- **Streak, 30-day adherence, doses today and stock** as compact chips
+- **Buttons only when they make sense** — *Mark taken* and *Skip* while a dose is due, *Notify family* when an important dose is overdue; an extra dose outside the schedule sits behind a small **+** and asks before it is recorded
+- Follows your Home Assistant language (English and German included) and theme
 
 ![Medication Monitoring Lovelace Card](docs/lovelace-card.png)
 
@@ -416,7 +423,7 @@ After installing or updating the integration, restart Home Assistant and reload 
 
 ### Upgrading from the manual installation
 
-Earlier versions required copying `medication-tracker-card.js` to `config/www` and adding it under **Settings → Dashboards → Resources**. That is no longer necessary. You can remove the `/local/medication-tracker-card.js` resource and delete the copied file; leaving them in place is harmless but means the frontend loads the card twice.
+Earlier versions required copying `medication-tracker-card.js` to `config/www` and adding it under **Settings → Dashboards → Resources**. That is no longer necessary: the bundled card also answers to the old `custom:medication-tracker-card` type, so existing dashboards show the current card without changes. If an old copy is still loaded, the newer card replaces it automatically. You can still remove the `/local/medication-tracker-card.js` resource and delete the copied file to save a download.
 
 ### Adding the card to a dashboard
 

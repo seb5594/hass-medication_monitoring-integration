@@ -5,6 +5,17 @@ a non-negative build number starting at `0` for each day (for example, `2026.02.
 Release tags and titles use the version without a `v` prefix.
 Existing releases retain their original version numbers.
 
+## 2026.12.23
+
+- Card: redesigned around what needs to be done. Doses are sorted by urgency, each shows one
+  status line with its dose window, and streak, adherence, doses today and stock are compact
+  chips. Households get one section per person and a progress summary for today.
+- Card: *Mark taken* and *Skip* are only offered while a dose is due; an extra dose outside the
+  schedule asks for confirmation, so a stray tap no longer logs a dose or lowers the stock.
+- Card: dashboards still using `custom:medication-tracker-card` now show the current card, and
+  an older copy loaded from a leftover resource is upgraded to the newer version instead of
+  hiding it. This fixes the card staying in English with the old layout.
+
 ## 2026.12.21
 
 - Assign medications to persons with their own phones, reminder intensity and caregivers.

@@ -4,17 +4,24 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-function card() {
-  const registered = new Map();
+const CARD_FILE = path.join(__dirname,
+  "../custom_components/medication_monitoring/www/medication-monitoring-card.js");
+
+// Loads the card into a fresh fake browser. `registered` may already hold
+// elements, like a dashboard resource that defined them first.
+function load(registered = new Map()) {
   class HTMLElement {
     attachShadow() { this.shadowRoot = { innerHTML: "", addEventListener() {} }; }
   }
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,
-    "../custom_components/medication_monitoring/www/medication-monitoring-card.js"), "utf8"), {
+  vm.runInNewContext(fs.readFileSync(CARD_FILE, "utf8"), {
     HTMLElement, window: {}, console: { info() {} }, Date, Intl,
     customElements: { get: name => registered.get(name), define: (name, type) => registered.set(name, type) },
   });
-  return new (registered.get("medication-monitoring-card"))();
+  return registered;
+}
+
+function card(tag = "medication-monitoring-card") {
+  return new (load().get(tag))();
 }
 
 test("card follows profile language and normalizes regional tags", () => {
@@ -49,7 +56,7 @@ test("translated and renamed entities keep their medication and actions", () => 
   assert.equal(c._medications[0].name, "Vitamin D");
   assert.equal(c._medications[0].btn_taken.entity_id, "button.einnahme_bestaetigen");
   assert.equal(c._medications[1].btn_taken.entity_id, "button.andere_person");
-  assert.match(c.shadowRoot.innerHTML, /Als eingenommen markieren/);
+  assert.match(c.shadowRoot.innerHTML, />Eingenommen</);
   assert.match(c.shadowRoot.innerHTML, /data-more-info="number.vorrat_auffuellen"/);
 });
 
@@ -130,4 +137,87 @@ test("unchanged states do not re-render the card", () => {
   c.shadowRoot.innerHTML = "untouched";
   c.hass = { language: "en", states: { ...states } };
   assert.equal(c.shadowRoot.innerHTML, "untouched");
+});
+
+test("dashboards using the old card type get the current card", () => {
+  const registered = load();
+  const legacy = new (registered.get("medication-tracker-card"))();
+  legacy.setConfig({});
+  legacy.hass = { language: "de", states: {} };
+  assert.match(legacy.shadowRoot.innerHTML, /Keine Medikamente gefunden/);
+});
+
+test("an older copy loaded first is upgraded in place", () => {
+  class OldCard {
+    constructor() { this.shadowRoot = { innerHTML: "", addEventListener() {} }; this._config = { title: "Alt" }; }
+    set hass(_hass) { this.shadowRoot.innerHTML = "Medications (old)"; }
+    setConfig(config) { this._config = config; }
+  }
+  const registered = new Map([["medication-tracker-card", OldCard]]);
+  const created = new OldCard();
+  load(registered);
+  assert.equal(registered.get("medication-tracker-card"), OldCard);
+  created.hass = { language: "de", states: {} };
+  assert.match(created.shadowRoot.innerHTML, /Keine Medikamente gefunden/);
+  assert.match(created.shadowRoot.innerHTML, /Alt/);
+
+  // A second, identical copy must not touch the already current class.
+  const before = OldCard.prototype._render;
+  load(registered);
+  assert.equal(OldCard.prototype._render, before);
+});
+
+test("the card version follows the integration version", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname,
+    "../custom_components/medication_monitoring/manifest.json"), "utf8"));
+  const source = fs.readFileSync(CARD_FILE, "utf8");
+  assert.match(source, new RegExp(`const CARD_VERSION = "${manifest.version.replace(/\./g, "\\.")}"`));
+});
+
+test("doses that need attention come first and nothing due asks before an extra dose", () => {
+  const soon = new Date(Date.now() + 20 * 60000).toISOString();
+  const later = new Date(Date.now() + 8 * 3600000).toISOString();
+  const c = card();
+  c.setConfig({});
+  c.hass = { language: "de", states: medicationStates([
+    { id: "calm", name: "Vitamin D", next: { } },
+    { id: "late", name: "Insulin", overdue: true, next: { open_slot: "2026-11-20T08:00" } },
+  ]) };
+  // Give the calm medication a dose far in the future.
+  const states = { ...c._hass.states };
+  states["sensor.calm_next_dose"] = { ...states["sensor.calm_next_dose"], state: later };
+  states["button.calm_mark_taken"] = { entity_id: "button.calm_mark_taken", state: "unknown",
+    attributes: { tracker_domain: "medication_monitoring", tracker_entry_id: "entry", medication_id: "calm", medication_role: "mark_taken" } };
+  c.hass = { language: "de", states };
+  assert.equal(Array.from(c._medications, (med) => med.name).join(), "Insulin,Vitamin D");
+  assert.match(c.shadowRoot.innerHTML, /Überfällig/);
+  assert.match(c.shadowRoot.innerHTML, /aria-label="Zusätzliche Einnahme"/);
+  assert.match(c.shadowRoot.innerHTML, /data-confirm="Für Vitamin D ist gerade keine Einnahme fällig/);
+
+  states["sensor.calm_next_dose"] = { ...states["sensor.calm_next_dose"], state: soon };
+  c.hass = { language: "de", states: { ...states } };
+  assert.doesNotMatch(c.shadowRoot.innerHTML, /data-confirm=/);
+});
+
+test("a household is split into one section per person", () => {
+  const c = card();
+  c.setConfig({});
+  c.hass = { language: "de", states: medicationStates([
+    { id: "a", name: "Insulin", person_id: "p1", person_name: "Oma" },
+    { id: "b", name: "Vitamin D", person_id: "p2", person_name: "Anna" },
+    { id: "c", name: "Magnesium" },
+  ]) };
+  const titles = [...c.shadowRoot.innerHTML.matchAll(/class="group-title">([^<]+)</g)].map((m) => m[1]);
+  assert.deepEqual(titles, ["Anna", "Oma", "Ohne Zuordnung"]);
+});
+
+test("the person with an overdue dose is listed first", () => {
+  const c = card();
+  c.setConfig({});
+  c.hass = { language: "en", states: medicationStates([
+    { id: "a", name: "Vitamin D", person_id: "p1", person_name: "Alex" },
+    { id: "b", name: "Insulin", person_id: "p2", person_name: "Grandma", overdue: true },
+  ]) };
+  const titles = [...c.shadowRoot.innerHTML.matchAll(/class="group-title">([^<]+)</g)].map((m) => m[1]);
+  assert.deepEqual(titles, ["Grandma", "Alex"]);
 });
